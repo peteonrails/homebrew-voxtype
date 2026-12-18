@@ -1,14 +1,14 @@
 class Voxtype < Formula
   desc "Push-to-talk voice-to-text for macOS and Linux"
-  homepage "https://voxtype.io"
+  homepage "https://voxtype.io/"
   url "https://github.com/peteonrails/voxtype/archive/refs/tags/v0.6.3.tar.gz"
   sha256 "1e163f59911b68683d769ba8869860c5ca6467122a7a95aeb4c4f2fe0d33303d"
   license "MIT"
   head "https://github.com/peteonrails/voxtype.git", branch: "feature/macos-release"
 
   depends_on "cmake" => :build
-  depends_on "rust" => :build
   depends_on "pkg-config" => :build
+  depends_on "rust" => :build
 
   # macOS dependencies
   on_macos do
@@ -30,27 +30,22 @@ class Voxtype < Formula
     end
   end
 
-  def post_install
+  post_install_steps do
     # Create config directory
-    (var/"voxtype").mkpath
+    mkdir_p "voxtype", base: :var
 
-    # Create app bundle for macOS permissions
-    if OS.mac?
-      # Create app bundle in Homebrew prefix (writable by Homebrew)
-      app_path = prefix/"Voxtype.app"
-      contents_path = app_path/"Contents"
-      macos_path = contents_path/"MacOS"
-      resources_path = contents_path/"Resources"
-
-      # Create directory structure
-      macos_path.mkpath
-      resources_path.mkpath
+    # Create app bundle for macOS permissions. The bundle lives in the Homebrew
+    # prefix because that is writable by Homebrew, and is symlinked into
+    # ~/Applications so the user can grant permissions to a stable path.
+    on_macos do
+      mkdir_p "Voxtype.app/Contents/MacOS", base: :prefix
+      mkdir_p "Voxtype.app/Contents/Resources", base: :prefix
 
       # Copy binary to app bundle (named voxtype-bin to match CFBundleExecutable)
-      cp bin/"voxtype", macos_path/"voxtype-bin"
+      copy "voxtype", "Voxtype.app/Contents/MacOS/voxtype-bin",
+           source_base: :bin, target_base: :prefix
 
-      # Create Info.plist
-      info_plist = <<~PLIST
+      write_file "Voxtype.app/Contents/Info.plist", <<~PLIST, base: :prefix
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
         <plist version="1.0">
@@ -85,26 +80,14 @@ class Voxtype < Formula
         </plist>
       PLIST
 
-      (contents_path/"Info.plist").write(info_plist)
-
       # Sign the app bundle
-      system "codesign", "--force", "--deep", "--sign", "-", app_path
+      run "/usr/bin/codesign", args:  ["--force", "--deep", "--sign", "-", "Voxtype.app"],
+                               chdir: "{{prefix}}"
 
-      # Create symlink in ~/Applications for easy access
-      user_apps = Pathname.new(Dir.home)/"Applications"
-      user_apps.mkpath rescue nil
-      user_app_link = user_apps/"Voxtype.app"
-
-      # Remove old symlink/app if exists
-      user_app_link.rmtree if user_app_link.exist? || user_app_link.symlink?
-
-      # Create symlink
-      begin
-        FileUtils.ln_sf(app_path, user_app_link)
-        ohai "Created #{user_app_link} -> #{app_path}"
-      rescue => e
-        opoo "Could not create symlink in ~/Applications: #{e.message}"
-      end
+      # Link into ~/Applications for easy access
+      mkdir_p "Applications", base: :home
+      symlink "Voxtype.app", "Applications/Voxtype.app",
+              source_base: :prefix, target_base: :home, overwrite: true
     end
   end
 
